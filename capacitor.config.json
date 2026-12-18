@@ -1,0 +1,13 @@
+{
+  "appId": "pl.uz.plan22bn",
+  "appName": "Plan UZ 22BN",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b1120"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

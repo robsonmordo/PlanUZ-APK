@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="description" content="Plan zajęć grupy 22BN-AI-ND (Uniwersytet Zielonogórski) z odliczaniem na żywo, wykrywaniem zmian i interaktywną mapą Kampusu A." />
+  <title>Plan UZ — 22BN-AI-ND</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-badge">UZ</div>
+      <div class="brand-text">
+        <h1 id="groupTitle">Plan 22BN-AI-ND</h1>
+        <div class="sync-line">
+          <span id="syncDot" class="sync-dot loading"></span>
+          <span id="syncStatus">Sprawdzanie aktualnego planu...</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="btnRefresh" class="icon-btn" title="Sprawdź aktualizacje planu" aria-label="Odśwież plan">
+        <span>↻</span>
+      </button>
+      <button id="btnSettings" class="icon-btn" title="Filtry i ustawienia" aria-label="Ustawienia">
+        <span>⚙</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="diffBanner" class="diff-banner hidden" role="alert">
+    <div class="diff-banner-head">
+      <span>⚠ Wykryto zmiany w planie zajęć</span>
+      <button id="btnCloseDiff" class="diff-close">OK, rozumiem</button>
+    </div>
+    <ul id="diffList"></ul>
+  </div>
+
+  <main id="appLayout" class="app-layout" data-tab="schedule">
+    <!-- Lewa kolumna: Odliczanie + Plan -->
+    <section class="schedule-panel">
+      <div id="heroCard" class="hero-card">
+        <div class="empty-state">Ładowanie planu zajęć...</div>
+      </div>
+
+      <div class="schedule-list-section">
+        <div class="filter-bar">
+          <div class="segmented" role="tablist">
+            <button id="btnScopeUpcoming" class="active" type="button">Nadchodzące</button>
+            <button id="btnScopeAll" type="button">Cały semestr</button>
+          </div>
+          <a id="uzSourceLink" class="btn btn-sm" href="https://plan.uz.zgora.pl/grupy_plan.php?ID=31640#details" target="_blank" rel="noopener">
+            Strona UZ ↗
+          </a>
+        </div>
+
+        <div id="datePills" class="date-pills" aria-label="Wybór dnia zjazdu"></div>
+        <div id="classList" class="class-list"></div>
+      </div>
+    </section>
+
+    <!-- Prawa kolumna / zakładka Mapa: Kampus A z pulsującymi budynkami -->
+    <section class="map-panel" aria-label="Mapa Kampusu A Uniwersytetu Zielonogórskiego">
+      <div class="map-toolbar">
+        <div class="map-title">
+          <span>🗺 Kampus A</span>
+          <span id="mapActiveBadge" class="map-legend-chip">Gotowa</span>
+        </div>
+        <div class="map-controls">
+          <button id="btnZoomIn" class="btn btn-sm" title="Przybliż">+</button>
+          <button id="btnZoomOut" class="btn btn-sm" title="Oddal">−</button>
+          <button id="btnFocusActive" class="btn btn-sm btn-cyan" title="Wyśrodkuj na budynku">🎯 Budynek</button>
+          <button id="btnResetMap" class="btn btn-sm" title="Pokaż cały kampus">⟲</button>
+        </div>
+      </div>
+
+      <div id="mapViewport" class="map-viewport">
+        <div id="mapStage" class="map-stage">
+          <svg id="campusSvg" class="campus-svg" viewBox="0 0 1600 1079" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <filter id="pulseGlow" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="8" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+            <image href="./assets/kampus-a.webp" x="0" y="0" width="1600" height="1079" preserveAspectRatio="none" />
+            <g id="buildingsLayer"></g>
+            <g id="radarLayer"></g>
+          </svg>
+        </div>
+      </div>
+
+      <div id="mapInfoBar" class="map-info-bar">
+        <div class="map-info-main">
+          <h3 id="mapInfoTitle">Kampus A — Uniwersytet Zielonogórski</h3>
+          <p id="mapInfoSub">Kliknij budynek na mapie lub wybierz zajęcia z planu, aby podświetlić kontur i wyznaczyć trasę.</p>
+        </div>
+        <div id="mapInfoActions"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Nawigacja dolna (tylko mobile) -->
+  <nav class="mobile-nav" aria-label="Nawigacja główna">
+    <button id="navSchedule" class="active" type="button">📅 Plan zajęć</button>
+    <button id="navMap" type="button">🗺 Mapa Kampusu</button>
+  </nav>
+
+  <!-- Modal ustawień i filtrów -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="settingsHeading">⚙ Ustawienia i filtry</h2>
+        <button id="btnCloseModal" class="icon-btn" aria-label="Zamknij">✕</button>
+      </div>
+
+      <div class="form-group">
+        <label for="selectPromoter">Mój promotor (Seminarium dyplomowe)</label>
+        <select id="selectPromoter" class="form-control">
+          <option value="ALL">Pokaż wszystkich promotorów</option>
+          <option value="NONE">Ukryj wszystkie seminaria</option>
+        </select>
+        <small>Ukrywa nakładające się terminy seminariów innych promotorów w piątki i soboty.</small>
+      </div>
+
+      <div class="form-group">
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkHideRemoteFri" />
+          <span>Ukryj piątkowe seminaria zdalne (16:00–21:00)</span>
+        </label>
+      </div>
+
+      <div class="form-group">
+        <label for="inputWorkerUrl">Adres Cloudflare Workera (opcjonalnie — live proxy)</label>
+        <input type="url" id="inputWorkerUrl" class="form-control" placeholder="https://plan-uz.twoja-nazwa.workers.dev" />
+        <small>
+          Zostaw puste, aby korzystać z automatycznej synchronizacji <strong>GitHub Actions</strong> (co 2h bez dodatkowych kont).
+          Wklej adres Workera, jeśli chcesz pobierać plik bezpośrednio z <code>plan.uz.zgora.pl</code> przy każdym uruchomieniu aplikacji.
+        </small>
+      </div>
+
+      <div class="form-group">
+        <label for="inputLocalIcs">Ręczny import pliku .ics (offline / test)</label>
+        <input type="file" id="inputLocalIcs" class="form-control" accept=".ics,text/calendar" />
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:16px;">
+        <button id="btnSaveSettings" class="btn btn-primary" style="flex:1;">Zapisz ustawienia</button>
+        <button id="btnResetCache" class="btn" type="button">Wyczyść cache</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
