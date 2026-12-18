@@ -1,0 +1,116 @@
+name: Buduj aplikację Android (APK)
+
+on:
+  workflow_dispatch: # Uruchamiane ręcznie w zakładce Actions
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobierz kod repozytorium
+        uses: actions/checkout@v4
+
+      - name: Sprawdź wymagane pliki projektu
+        run: |
+          ls -la
+          test -f package.json
+          test -f capacitor.config.json
+          test -f index.html
+
+      - name: Skonfiguruj Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Skonfiguruj Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Zaakceptuj licencje Android SDK
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Przygotuj folder aplikacji (www)
+        run: |
+          rm -rf www android
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          cp -r css js assets data www/
+
+      - name: Zainstaluj zależności Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Wygeneruj projekt Android
+        run: npx cap add android
+
+      - name: Podmień ikony aplikacji Android
+        run: |
+          if [ -d android-icons ]; then
+            cp -r android-icons/* android/app/src/main/res/
+          fi
+          if [ -f android/app/src/main/res/values/ic_launcher_background.xml ]; then
+            sed -i 's/#FFFFFF/#0b1120/gi' android/app/src/main/res/values/ic_launcher_background.xml
+          fi
+
+      - name: Zsynchronizuj pliki webowe z projektem Android
+        run: npx cap sync android
+
+      - name: Zbuduj plik APK (Debug — gotowy do instalacji)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Plan-UZ-22BN.apk
+          ls -lh ../Plan-UZ-22BN.apk
+
+      - name: Udostępnij gotowy plik APK do pobrania
+        uses: actions/upload-artifact@v4
+        with:
+          name: Plan-UZ-22BN-APK
+          path: Plan-UZ-22BN.apk
+          retention-days: 30
+
+name: Automatyczna synchronizacja planu UZ
+
+on:
+  schedule:
+    # Pobiera świeży plan z plan.uz.zgora.pl co 2 godziny
+    - cron: '0 */2 * * *'
+  workflow_dispatch: # Pozwala uruchomić synchronizację ręcznie przyciskiem w zakładce Actions
+
+permissions:
+  contents: write
+
+jobs:
+  sync-ics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobierz repozytorium
+        uses: actions/checkout@v4
+
+      - name: Pobierz aktualny plik ICS z UZ
+        run: |
+          curl -fsSL "https://plan.uz.zgora.pl/grupy_ics.php?ID=31640&KIND=GG&S=0" -o data/plan_new.ics
+          if grep -q "BEGIN:VCALENDAR" data/plan_new.ics; then
+            mv data/plan_new.ics data/plan.ics
+          else
+            echo "Błąd: pobrany plik nie jest poprawnym kalendarzem ICS."
+            rm -f data/plan_new.ics
+            exit 1
+          fi
+
+      - name: Zapisz zmiany w repozytorium (jeśli plan się zmienił)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet data/plan.ics; then
+            git add data/plan.ics
+            git commit -m "Aktualizacja planu zajęć UZ (auto-sync)"
+            git push
+          else
+            echo "Brak zmian w planie."
+          fi
