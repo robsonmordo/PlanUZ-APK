@@ -1,0 +1,40 @@
+name: Automatyczna synchronizacja planu UZ
+
+on:
+  schedule:
+    # Pobiera świeży plan z plan.uz.zgora.pl co 2 godziny
+    - cron: '0 */2 * * *'
+  workflow_dispatch: # Pozwala uruchomić synchronizację ręcznie przyciskiem w zakładce Actions
+
+permissions:
+  contents: write
+
+jobs:
+  sync-ics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobierz repozytorium
+        uses: actions/checkout@v4
+
+      - name: Pobierz aktualny plik ICS z UZ
+        run: |
+          curl -fsSL "https://plan.uz.zgora.pl/grupy_ics.php?ID=31640&KIND=GG&S=0" -o data/plan_new.ics
+          if grep -q "BEGIN:VCALENDAR" data/plan_new.ics; then
+            mv data/plan_new.ics data/plan.ics
+          else
+            echo "Błąd: pobrany plik nie jest poprawnym kalendarzem ICS."
+            rm -f data/plan_new.ics
+            exit 1
+          fi
+
+      - name: Zapisz zmiany w repozytorium (jeśli plan się zmienił)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet data/plan.ics; then
+            git add data/plan.ics
+            git commit -m "Aktualizacja planu zajęć UZ (auto-sync)"
+            git push
+          else
+            echo "Brak zmian w planie."
+          fi
